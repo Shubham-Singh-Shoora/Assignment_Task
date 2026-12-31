@@ -1,0 +1,47 @@
+name: Orbit Status CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-build-smoke:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: starter
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build Docker image
+        run: docker build -t orbit-status:ci .
+
+      - name: Start container
+        run: docker run -d --name orbit-status-ci -p 127.0.0.1:8080:8080 orbit-status:ci
+
+      - name: Smoke test endpoints
+        run: |
+          set -euo pipefail
+          trap 'docker logs orbit-status-ci || true; docker rm -f orbit-status-ci || true' EXIT
+
+          for attempt in {1..10}; do
+            if curl --silent --fail http://127.0.0.1:8080/health; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl --silent --fail http://127.0.0.1:8080/
+          curl --silent --fail http://127.0.0.1:8080/health
+          curl --silent --fail http://127.0.0.1:8080/ready
